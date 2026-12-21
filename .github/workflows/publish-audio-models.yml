@@ -1,0 +1,59 @@
+name: Publish BAJA Audio Models & Sherpa-ONNX Runtime
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-audio-models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y zip unzip bzip2 curl
+
+      - name: Prepare arm64-v8a AAR and ZIP models
+        run: |
+          mkdir -p work/aar work/tts work/asr work/asr_clean out
+
+          # 1) Slim sherpa-onnx AAR to arm64-v8a
+          curl -fSL -o work/sherpa-full.aar \
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar"
+          unzip -q work/sherpa-full.aar -d work/aar
+          find work/aar/jni -mindepth 1 -maxdepth 1 ! -name "arm64-v8a" -exec rm -rf {} +
+          (cd work/aar && zip -rq ../../out/sherpa-onnx-arm64-2.0.4.aar .)
+
+          # 2) Repack Piper Indonesian TTS (int8) as ZIP
+          curl -fSL -o work/tts.tar.bz2 \
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-id_ID-news_tts-medium-int8.tar.bz2"
+          tar -xjf work/tts.tar.bz2 -C work/tts
+          TOP_TTS=$(ls -1 work/tts | head -n 1)
+          (cd "work/tts/$TOP_TTS" && zip -rq ../../../out/baja-voice-piper-id.zip .)
+
+          # 3) Repack Whisper Tiny Multilingual (int8) as ZIP
+          curl -fSL -o work/asr.tar.bz2 \
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2"
+          tar -xjf work/asr.tar.bz2 -C work/asr
+          TOP_ASR=$(ls -1 work/asr | head -n 1)
+          cp "work/asr/$TOP_ASR/"*encoder.int8.onnx work/asr_clean/encoder.int8.onnx
+          cp "work/asr/$TOP_ASR/"*decoder.int8.onnx work/asr_clean/decoder.int8.onnx
+          cp "work/asr/$TOP_ASR/"*tokens.txt work/asr_clean/tokens.txt
+          (cd work/asr_clean && zip -rq ../../out/baja-audio-whisper-tiny.zip .)
+
+          ls -la out/
+          sha256sum out/* > out/checksums.txt
+          cat out/checksums.txt
+
+      - name: Publish GitHub Release models-audio-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view models-audio-v1 >/dev/null 2>&1; then
+            gh release upload models-audio-v1 out/* --clobber
+          else
+            gh release create models-audio-v1 out/* \
+              --title "BAJA Offline Audio AI Models v1 (Piper ID TTS + Whisper Tiny STT)" \
+              --notes "Offline neural audio models (Apache-2.0 / MIT) repacked as Android-friendly ZIP archives for BAJA Voice Studio & Whisper STT."
+          fi
