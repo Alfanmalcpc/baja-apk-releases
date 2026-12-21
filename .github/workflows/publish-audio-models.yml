@@ -50,10 +50,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view models-audio-v1 >/dev/null 2>&1; then
-            gh release upload models-audio-v1 out/* --clobber
+          if gh release view models-audio-v1 --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload models-audio-v1 out/* --repo "${{ github.repository }}" --clobber
           else
             gh release create models-audio-v1 out/* \
+              --repo "${{ github.repository }}" \
               --title "BAJA Offline Audio AI Models v1 (Piper ID TTS + Whisper Tiny STT)" \
               --notes "Offline neural audio models (Apache-2.0 / MIT) repacked as Android-friendly ZIP archives for BAJA Voice Studio & Whisper STT."
           fi
